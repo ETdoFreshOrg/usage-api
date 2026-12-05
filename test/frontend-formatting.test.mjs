@@ -218,7 +218,7 @@ test("Codex card omits unavailable 5-hour metrics without a notice", () => {
 });
 
 function loadQuotaRenderers() {
-  const names = ["fmtPct", "fmtTime", "fmtRel", "barClass", "bar", "metricRow", "resetCreditCounts", "renderResetCredits", "renderCodex",
+  const names = ["fmtPct", "fmtTime", "fmtRel", "barClass", "bar", "metricRow", "resetCreditCounts", "renderResetCredits", "renderManualResets", "renderClaude", "renderCodex",
     "renderAntigravityWindow", "renderAntigravity"];
   const src = names.map((name) => {
     const fn = html.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
@@ -226,9 +226,10 @@ function loadQuotaRenderers() {
     return fn[0];
   }).join("\n");
   const esc = html.match(/function escapeHtml\(s\) \{.*\}/)[0];
+  const attr = html.match(/function escapeAttr\(s\) \{.*\}/)[0];
   const sandbox = { Date, Number, Math, String, isNaN };
   vm.createContext(sandbox);
-  vm.runInContext(`${esc}\n${src}; globalThis.renderCodex = renderCodex; globalThis.renderResetCredits = renderResetCredits; globalThis.renderAntigravity = renderAntigravity;`, sandbox);
+  vm.runInContext(`${esc}\n${attr}\n${src}; globalThis.renderClaude = renderClaude; globalThis.renderCodex = renderCodex; globalThis.renderResetCredits = renderResetCredits; globalThis.renderAntigravity = renderAntigravity;`, sandbox);
   return sandbox;
 }
 
@@ -497,4 +498,22 @@ test("stale cards dim their content but keep the refresh indicators at full stre
   assert.match(html, /\.card\.stale-data h2 \.stamp \{ color: var\(--warn\); \}/);
   // The status dot sits outside the dimmed title text.
   assert.match(html, /<span class="title-main">\$\{statusDot\(snap\)\}<span class="title-text">/);
+});
+
+test("manual resets render independently of quota windows and historical detail stays labeled", () => {
+  const { renderClaude, renderCodex } = loadQuotaRenderers();
+  const manual_resets = { status: "unavailable", missing_field: 'field "escaped"', last_observation: {
+    status: "ineligible", eligible: false, eligibility_reason: "<plan_changed>",
+    observed_at: "2026-11-17T16:46:00Z", available_count: null,
+    types: [{ type: "fable", available_count: null }], grants: [],
+  }};
+  for (const render of [renderClaude, renderCodex]) {
+    const result = render({ data: null, manual_resets });
+    assert.match(result, /Manual resets unavailable/);
+    assert.match(result, /Last saved reset reading · ineligible/);
+    assert.match(result, /&lt;plan_changed&gt;/);
+    assert.match(result, /Missing field &quot;escaped&quot;/);
+    assert.match(result, /Fable unknown/);
+    assert.doesNotMatch(render({ data: { reset_credits: { available_count: 2 } }, manual_resets }), /2 full resets/);
+  }
 });

@@ -80,7 +80,7 @@ numbers themselves, not of the last local read: `little_stale` from 10 min, `sta
 30 min. A window whose reset time has passed is dropped rather than shown as 0%.
 
 Not available from these sources, and therefore `null`: Claude per-model weekly windows
-(Fable, Design, Sonnet, Opus), reset credits, the Claude plan label, Codex additional limits
+(Fable, Design, Sonnet, Opus), current manual reset balances, the Claude plan label, Codex additional limits
 and credit balance, and provider-reported renewal / expiry dates (manual dates still apply).
 An account that is neither in use nor on CPA Manager's auto-ping has no fresh source.
 An expired sign-in is reported from the proxy's credential status or auto-ping's last answer
@@ -159,13 +159,30 @@ Claude usage also has `five_hour` (`utilization`, `resets_at`, plus pacing
 have a 5-hour limit, so it is `null` for accounts without one, while no session
 is open, and once its reset time has passed; never read `null` as 0%.
 
-Claude `reset_credits` splits its `available_count` by the limit each reset
-clears, read from the grant's own `clears` list: `weekly_available` (clears the
-account-wide weekly limit, `seven_day`), `fable_available` (clears only the Fable
-weekly limit, `seven_day_overage_included`) and `other_available` (a kind not
-recognized yet; logged once per grant). Each entry in `credits` carries the
-same `type`, plus `grant_id`, `clears` and Anthropic's `usable_now`. Codex has
-one count, as before.
+### Manual resets
+
+Each Claude and Codex entry in `/api/usage` has a `manual_resets` object, even
+without a quota reading. The API dashboard and monitor use this field. The
+existing `data.reset_credits` field remains for older consumers.
+
+| Provider | Current local source coverage | Missing entitlement data |
+|---|---|---|
+| Claude | CPA snapshots, auto-ping, and proxy headers report quota windows | `cedar_ember.eligible`, `ineligible_reason`, and `grants[]` with `resets_left`, `clears`, expiry and usability. The legacy Claude usage response carried these fields. A live local producer is unverified. |
+| Codex | CPA snapshots and proxy headers report quota windows. `X-Codex-Credits-*` describe spending credits. | `rate_limit_reset_credits.available_count` from the legacy Codex usage response. The legacy reset detail response carried `credits[]` with status and grant/expiry dates. A live local producer is unverified. |
+| Antigravity, Z.ai, OpenRouter, OpenAI API, Jev | Stored windows or billing/usage fields | An actual manual reset entitlement source is unverified. |
+
+Current balances are `unavailable` with a null count. If the existing last-good
+cache has account-bound reset data and a reset-specific observation timestamp,
+`last_observation` retains the reported count and any eligibility, scope, expiry,
+and grant details. A different account in the same display slot cannot inherit
+the reading. Archived observations have their own date and remain historical
+after quota traffic or a restart. A historical zero, ineligible result, and
+missing count are distinct. Historical aggregate counts and their detail lists
+represent the same balance. A list can be absent or partial and must never be
+added to the aggregate. A Claude grant clearing the account-wide week and
+Fable is counted once as weekly. Fable-only grants clear
+`seven_day_overage_included`. Older Codex rows without a connection ID cannot
+be safely attributed. The Antigravity snapshot import supplies quota windows.
 
 ## Subscription renewal dates
 

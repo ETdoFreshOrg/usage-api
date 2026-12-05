@@ -22,6 +22,7 @@ export interface UsageRefresh {
 export const SCOPE = "usage.read";
 
 export interface ProviderSnapshot {
+  manual_resets?: ReturnType<typeof import("./manual-resets.js").manualResets>;
   data?: any;
   fetchedAt?: string | null;
   ageSec?: number | null;
@@ -178,6 +179,7 @@ export function summarizeAccount(key: string, p: ProviderSnapshot, now = Date.no
     // Codex only: a 24-hour window, null when OpenAI reports none.
     ...(family === "codex" ? { one_day: d ? windowSummary(d.one_day, now) : null } : {}),
     ...(Object.keys(perModel).length ? { weekly_by_model: perModel } : {}),
+    ...(p.manual_resets ? { manual_resets: p.manual_resets } : {}),
     // Read-only count of reset credits; nothing here can use one.
     reset_credits: d?.reset_credits ? {
       available: num(d.reset_credits.available_count) ?? 0,
@@ -245,6 +247,7 @@ export function refreshResult(key: string, { outcome, snapshot }: UsageRefresh, 
     windows: hasData ? windows : null,
     plan: summary.plan,
     reset_credits: summary.reset_credits,
+    ...(summary.manual_resets ? { manual_resets: summary.manual_resets } : {}),
     note: freshness === "fresh"
       ? "Read from local state just now (no provider was asked); see each window's observed_at for how old its number is. Nothing was reset and proxy cooldowns were not touched."
       : freshness === "stale"

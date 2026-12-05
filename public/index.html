@@ -307,7 +307,7 @@ function renderAntigravity({ quota, subscription }) {
 
 function renderClaude(snap) {
   const d = snap.data;
-  if (!d) return `<div class="empty">no data yet</div>`;
+  if (!d) return `<div class="empty">no data yet</div>${renderManualResets(snap.manual_resets)}`;
   const w = d.seven_day;
   const sub = (label, b) => b ? metricRow(label, b.utilization, b.expected_percent, b.resets_at) : "";
   return `
@@ -317,7 +317,7 @@ function renderClaude(snap) {
     ${sub("7-day Sonnet", d.seven_day_sonnet)}
     ${sub("7-day Opus", d.seven_day_opus)}
     ${sub("7-day Design", d.seven_day_design)}
-    ${renderResetCredits(d.reset_credits, d.reset_credits_checked_at)}
+    ${snap.manual_resets ? renderManualResets(snap.manual_resets) : renderResetCredits(d.reset_credits, d.reset_credits_checked_at)}
   `;
 }
 // Claude splits its resets by the limit they clear; Codex (and an older API) gives one count.
@@ -336,9 +336,36 @@ function renderResetCredits(rc, checkedAt) {
       rc.next_expires_at ? ` · next expires ${fmtRel(rc.next_expires_at)} (${fmtTime(rc.next_expires_at)})` : ""}</div>
   ` : "";
 }
+function renderManualResets(resets) {
+  if (!resets) return "";
+  const last = resets.last_observation;
+  const names = { weekly: "Weekly", fable: "Fable", other: "Other", banked: "Banked" };
+  const format = value => value == null ? "unknown" : escapeHtml(value);
+  const title = escapeAttr(resets.missing_field ? `Missing ${resets.missing_field}` : "");
+  const current = `<div class="sub" title="${title}">Manual resets unavailable</div>`;
+  if (!last) return current;
+  const status = last.status === "ineligible" ? "ineligible"
+    : last.available_count == null ? "count unavailable" : `${format(last.available_count)} available`;
+  const byType = last.types.map(t => `${names[t.type] ?? format(t.type)} ${format(t.available_count)}`).join(" · ");
+  const grants = (last.grants ?? []).map(g => {
+    const flags = [g.status, g.usable_now === false ? "not usable at observation" : g.usable_now ? "usable at observation" : null]
+      .filter(Boolean).map(format);
+    return `<div class="sub">${format(g.label ?? g.id ?? names[g.type])} · ${format(g.remaining_count)} remaining
+      ${g.scope.length ? ` · ${g.scope.map(format).join(", ")}` : ""}
+      ${flags.length ? ` · ${flags.join(", ")}` : ""}
+      ${g.starts_at ? ` · starts ${fmtTime(g.starts_at)}` : ""}
+      ${g.expires_at ? ` · expires ${fmtTime(g.expires_at)}` : ""}</div>`;
+  }).join("");
+  const reason = last.eligibility_reason ? ` (${format(last.eligibility_reason)})` : "";
+  return current + `<details class="sub"><summary>Last saved reset reading · ${status}${reason}</summary>
+    <div>Stored usage · ${fmtTime(last.observed_at)} · ${byType}</div>
+    ${last.eligible == null ? "" : `<div>${last.eligible ? "Eligible" : "Ineligible"} at observation</div>`}
+    ${last.next_expires_at ? `<div>Next expiry at observation ${fmtTime(last.next_expires_at)}</div>` : ""}
+    ${grants}</details>`;
+}
 function renderCodex(snap) {
   const d = snap.data;
-  if (!d) return `<div class="empty">no data yet</div>`;
+  if (!d) return `<div class="empty">no data yet</div>${renderManualResets(snap.manual_resets)}`;
   const windowRow = (label, w) => w ? metricRow(label, w.used_percent, w.expected_percent, w.resets_at) : "";
   const extras = (d.additional ?? []).map(a => `
     <div class="group-label">${escapeHtml(a.name)}</div>
@@ -350,7 +377,7 @@ function renderCodex(snap) {
   const weeklyNotice = !d.seven_day && (d.five_hour || d.one_day)
     ? `<div class="sub">no 7-day limit is currently reported by Codex</div>`
     : "";
-  const resetCredits = renderResetCredits(d.reset_credits, d.reset_credits_checked_at);
+  const resetCredits = snap.manual_resets ? renderManualResets(snap.manual_resets) : renderResetCredits(d.reset_credits, d.reset_credits_checked_at);
   const bal = d.credits_balance;
   const creditsLine = bal == null ? "" : `<div class="sub">credits: ${
     bal === "unlimited" ? "unlimited" : escapeHtml(Number.isFinite(Number(bal)) ? String(Number(bal)) : bal)}</div>`;

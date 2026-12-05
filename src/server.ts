@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { Poller } from "./cache.js";
 import { AccountPoller, UpstreamSpacer } from "./account-poller.js";
+import { manualResets, readStoredResets } from "./manual-resets.js";
 import { HistoryGranularity, HistoryStore } from "./history.js";
 import { assignAccounts } from "./accounts.js";
 import { CliProxyClient, CooldownError } from "./providers/cliproxy.js";
@@ -61,7 +62,11 @@ await history.load();
 // Last good raw value per provider, so a restart followed by a 429 still
 // serves the previous numbers (with their real fetchedAt) instead of null.
 const LAST_FILE = process.env.USAGE_LAST_FILE ?? path.join(path.dirname(HISTORY_FILE), "usage-last.json");
-let lastGood: Record<string, { data: unknown; fetchedAt: string }> = {};
+type SavedUsage = {
+  data: unknown; fetchedAt: string;
+  resetEvidence?: { connectionId: string; data: unknown };
+};
+let lastGood: Record<string, SavedUsage> = {};
 try {
   lastGood = JSON.parse(await fs.readFile(LAST_FILE, "utf8"));
 } catch (err: any) {
@@ -69,7 +74,8 @@ try {
 }
 let lastWrite: Promise<void> = Promise.resolve();
 function saveLast(provider: string, data: unknown, fetchedAt: Date) {
-  lastGood[provider] = { data, fetchedAt: fetchedAt.toISOString() };
+  const resetEvidence = lastGood[provider]?.resetEvidence;
+  lastGood[provider] = { data, fetchedAt: fetchedAt.toISOString(), ...(resetEvidence ? { resetEvidence } : {}) };
   const body = JSON.stringify(lastGood);
   lastWrite = lastWrite
     .then(async () => {
@@ -175,7 +181,7 @@ const ACCOUNTS_FILE = path.join(path.dirname(HISTORY_FILE), "usage-accounts.json
 let assignments: Record<string, string> = {};
 try { assignments = JSON.parse(await fs.readFile(ACCOUNTS_FILE, "utf8")); }
 catch (err: any) { if (err?.code !== "ENOENT") throw err; }
-const accountPollers = new Map<string, { connectionId: string; name: string; family: string; priority: number | null; poller: AccountPoller }>();
+const accountPollers = new Map<string, { connectionId: string; name: string; family: string; priority: number | null; poller: AccountPoller; resets: ReturnType<typeof readStoredResets> }>();
 // Reads are local and share one cached CPA Manager answer, so they need no spacing.
 const upstreamSpacer = new UpstreamSpacer(0);
 async function syncAccounts() {
@@ -200,22 +206,33 @@ async function syncAccounts() {
     // Expired sign-ins are read from local state (proxy credential status, auto-ping's last answer).
     const expired = loginRejected(connection.loginExpired, connection.fileName ? localState?.autoPing.get(connection.fileName) : undefined);
     const existing = accountPollers.get(key);
-    if (existing) {
+    if (existing?.connectionId === id) {
       existing.name = connection.email ?? connection.name;
       existing.priority = priority;
       existing.poller.loginExpired = expired;
       existing.poller.observe(observation);
       continue;
     }
+    existing?.poller.stop();
     const family = connection.provider;
     // Local reads only: CPA Manager's stored state, plus the proxy's headers (see account-poller.ts).
     const poller = new AccountPoller(key, family, () => readLocalUsage(id),
       { onActive: remember(key), onPassive: (data, at) => recordHistory(key, data, at), spacer: upstreamSpacer });
     poller.loginExpired = expired;
     const last = lastGood[key];
-    if (last) poller.seed(last.data, last.fetchedAt);
+    if (last && !existing) poller.seed(last.data, last.fetchedAt);
+    const saved = last?.resetEvidence?.connectionId === id ? last.resetEvidence.data : last?.data;
+    const resets = readStoredResets(family, id, saved);
+    if (last && resets) {
+      // Carry reset evidence through subsequent quota-only writes, preserving its original timestamp.
+      const raw = saved as Record<string, unknown>;
+      last.resetEvidence = { connectionId: id, data: {
+        connection_id: id, reset_credits_checked_at: raw.reset_credits_checked_at,
+        reset_credits: raw.reset_credits, cedar_ember: raw.cedar_ember, rate_limit_reset_credits: raw.rate_limit_reset_credits,
+      } };
+    }
     poller.observe(observation);
-    accountPollers.set(key, { connectionId: id, name: connection.email ?? connection.name, family, priority, poller });
+    accountPollers.set(key, { connectionId: id, name: connection.email ?? connection.name, family, priority, poller, resets });
     // Reads are local and share one cached CPA Manager answer, so every account starts at once.
     poller.start();
   }
@@ -366,9 +383,11 @@ function currentProviders(): Record<string, any> {
   const providers: Record<string, any> = {};
   for (const [key, account] of accountPollers) {
     const snapshot = account.poller.snapshot();
+    const data = enrichProviderData(key, snapshot.data) as Record<string, unknown> | null;
     providers[key] = {
-      ...snapshot, data: enrichProviderData(key, snapshot.data),
+      ...snapshot, data: data?.reset_credits ? { ...data, reset_credits: null, reset_credits_checked_at: null } : data,
       ...(snapshot.loginExpired ? { error: SIGN_IN_EXPIRED } : {}),
+      manual_resets: manualResets(account.family, account.resets),
       account: { id: account.connectionId, name: account.name, family: account.family, priority: account.priority },
       renewal: renewals.resolve(key, (snapshot.data as any)?.subscription),
       expiry: expiries.resolve(key, (snapshot.data as any)?.subscription),
