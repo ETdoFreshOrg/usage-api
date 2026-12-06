@@ -358,7 +358,7 @@ function renderManualResets(resets) {
   }).join("");
   const reason = last.eligibility_reason ? ` (${format(last.eligibility_reason)})` : "";
   return current + `<details class="sub"><summary>Last saved reset reading · ${status}${reason}</summary>
-    <div>Stored usage · ${fmtTime(last.observed_at)} · ${byType}</div>
+    <div>${last.source === "cliproxy_panel" ? "CLIProxyAPI panel" : "Stored usage"} · ${fmtTime(last.observed_at)} · ${byType}</div>
     ${last.eligible == null ? "" : `<div>${last.eligible ? "Eligible" : "Ineligible"} at observation</div>`}
     ${last.next_expires_at ? `<div>Next expiry at observation ${fmtTime(last.next_expires_at)}</div>` : ""}
     ${grants}</details>`;

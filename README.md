@@ -624,3 +624,19 @@ preserved; absent or invalid values remain null. This is the configured CPA
 routing priority already read during account discovery, never a computed rank
 or headroom score. Both structured content and JSON text carry the same value.
 Reading it does not alter priorities, routing, quota polling or reset credits.
+
+#### Saving the CLIProxyAPI panel’s Codex reset reading
+
+The LAN CLIProxyAPI panel can send Usage API the already-decoded result of its
+normal Codex quota view. The bridge does not request provider data. It signs
+only the reset balance, observation time, grant dates and credential identity;
+the management key does not leave the browser. The API verifies that signature
+against its configured proxy key and resolves the credential by auth index
+and workspace before storing a dated reading. This evidence is independent of
+weekly quota windows. The dashboard and existing monitors display the last
+saved count, including an explicit zero, without treating it as a live balance.
+
+The panel is a separately served static asset. To rebuild the bridge for the
+pinned panel bundle, run `node scripts/patch-codex-panel.mjs ORIGINAL PATCHED`
+after `npm ci`. The script rejects other panel revisions. Keep the original
+asset for rollback and verify the served asset after replacement.

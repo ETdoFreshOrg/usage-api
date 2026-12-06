@@ -8,7 +8,7 @@ type Grant = {
 };
 type ResetType = { type: string; available_count: number | null; scope: string[] };
 type Observation = {
-  observed_at: string; source: "stored_usage"; eligible: boolean | null; eligibility_reason: string | null;
+  observed_at: string; source: "stored_usage" | "cliproxy_panel"; eligible: boolean | null; eligibility_reason: string | null;
   available_count: number | null; next_expires_at: string | null; types: ResetType[]; grants: Grant[] | null;
 };
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { Poller } from "./cache.js";
 import { AccountPoller, UpstreamSpacer } from "./account-poller.js";
+import { CodexPanelResetStore, installCodexPanelResets } from "./codex-panel-resets.js";
 import { manualResets, readStoredResets } from "./manual-resets.js";
 import { HistoryGranularity, HistoryStore } from "./history.js";
 import { assignAccounts } from "./accounts.js";
@@ -166,6 +167,11 @@ const manager = process.env.CPA_MANAGER_KEY ? new ManagerClient(MANAGER_URL, pro
 const antigravityTarget = antigravitySnapshotTarget(process.env.ANTIGRAVITY_CPA_AUTH_FILE, process.env.ANTIGRAVITY_CPA_AUTH_INDEX);
 let managerAccounts: ManagerAccount[] = [];
 let localState: LocalState | null = null;
+const codexPanelResets = new CodexPanelResetStore(path.join(path.dirname(HISTORY_FILE), "codex-panel-resets.json"));
+await codexPanelResets.load().catch(() => console.warn("Could not read stored Codex panel reset observations"));
+installCodexPanelResets(app, codexPanelResets, process.env.CLIPROXYAPI_MANAGEMENT_KEY,
+  new Set(["http://etzminisforumx1pro.lan:8317", ...(process.env.CLIPROXYAPI_URL ? [new URL(process.env.CLIPROXYAPI_URL).origin] : [])]),
+  () => managerAccounts);
 const SIGN_IN_EXPIRED = "sign-in expired on the proxy; sign in again there (nothing is retried upstream)";
 async function readLocalUsage(id: string): Promise<unknown> {
   if (!manager) throw new Error("no local quota source: CPA Manager is not configured (CPA_MANAGER_KEY)");
@@ -384,10 +390,13 @@ function currentProviders(): Record<string, any> {
   for (const [key, account] of accountPollers) {
     const snapshot = account.poller.snapshot();
     const data = enrichProviderData(key, snapshot.data) as Record<string, unknown> | null;
+    const panelResets = account.family === "codex" ? codexPanelResets.get(account.connectionId) : null;
+    const savedResets = panelResets && (!account.resets || panelResets.observed_at >= account.resets.observed_at)
+      ? panelResets : account.resets;
     providers[key] = {
       ...snapshot, data: data?.reset_credits ? { ...data, reset_credits: null, reset_credits_checked_at: null } : data,
       ...(snapshot.loginExpired ? { error: SIGN_IN_EXPIRED } : {}),
-      manual_resets: manualResets(account.family, account.resets),
+      manual_resets: manualResets(account.family, savedResets),
       account: { id: account.connectionId, name: account.name, family: account.family, priority: account.priority },
       renewal: renewals.resolve(key, (snapshot.data as any)?.subscription),
       expiry: expiries.resolve(key, (snapshot.data as any)?.subscription),
