@@ -625,7 +625,7 @@ routing priority already read during account discovery, never a computed rank
 or headroom score. Both structured content and JSON text carry the same value.
 Reading it does not alter priorities, routing, quota polling or reset credits.
 
-#### Saving the CLIProxyAPI panel’s Codex reset reading
+#### Saving the CLIProxyAPI panel’s reset readings
 
 The LAN CLIProxyAPI panel can send Usage API the already-decoded result of its
 normal Codex quota view. The bridge does not request provider data. It signs
@@ -633,8 +633,11 @@ only the reset balance, observation time, grant dates and credential identity;
 the management key does not leave the browser. The API verifies that signature
 against its configured proxy key and resolves the credential by auth index
 and workspace before storing a dated reading. This evidence is independent of
-weekly quota windows. The dashboard and existing monitors display the last
-saved count, including an explicit zero, without treating it as a live balance.
+weekly quota windows. When the same panel already reads Claude's grant status,
+the bridge stores its eligibility and individual grants using the exact Claude
+credential index. The API reports weekly and Fable balances separately. The
+dashboard and monitors display the last saved observation, including an
+explicit zero, with its original time.
 
 The panel is a separately served static asset. To rebuild the bridge for the
 pinned panel bundle, run `node scripts/patch-codex-panel.mjs ORIGINAL PATCHED`

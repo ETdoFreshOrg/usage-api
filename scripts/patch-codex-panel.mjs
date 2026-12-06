@@ -28,5 +28,7 @@ patched = replaceOnce(patched, "let u=Xg(l.plan_type??l.planType),d=ck(l.credits
   "const bridgeSummaryAt=Date.now();let u=Xg(l.plan_type??l.planType),d=ck(l.credits),f=tv(");
 patched = replaceOnce(patched, "v=c??i,y=sk(l,t);return{planType:",
   "v=c??i,y=sk(l,t);void globalThis.usageApiSaveCodexReset(W,bridgeRevision,n,o[`Chatgpt-Account-Id`],h,bridgeSummaryAt,p);return{planType:");
+patched = replaceOnce(patched, 'async function MN(e){let t=kN((await jN(e,uN)).cedar_ember);if(!t)throw new vN(`malformed`);return t}',
+  'async function MN(e){const revision=W.getConnectionRevision();const raw=(await jN(e,uN)).cedar_ember;let t=kN(raw);if(!t)throw new vN(`malformed`);void globalThis.usageApiSaveClaudeReset(W,revision,e,Date.now(),t,raw);return t}');
 patched = replaceOnce(patched, "</head>", "<script>" + bridge + "</script></head>");
 await writeFile(output, patched, { flag: "wx", mode: 0o600 });

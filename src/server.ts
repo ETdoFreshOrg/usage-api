@@ -390,7 +390,7 @@ function currentProviders(): Record<string, any> {
   for (const [key, account] of accountPollers) {
     const snapshot = account.poller.snapshot();
     const data = enrichProviderData(key, snapshot.data) as Record<string, unknown> | null;
-    const panelResets = account.family === "codex" ? codexPanelResets.get(account.connectionId) : null;
+    const panelResets = codexPanelResets.get(account.connectionId);
     const savedResets = panelResets && (!account.resets || panelResets.observed_at >= account.resets.observed_at)
       ? panelResets : account.resets;
     providers[key] = {
