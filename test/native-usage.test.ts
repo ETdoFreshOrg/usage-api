@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { callTool, type ToolContext } from "../src/mcp-tools.js";
 import { antigravitySnapshotTarget, nativeUsageAt, parseAntigravityQuota, parseAntigravityScreenshot } from "../src/native-usage.js";
-import { ManagerClient } from "../src/providers/local.js";
+import { ManagerClient, type SnapshotWindow } from "../src/providers/local.js";
 
 const observed = Date.parse("2026-01-12T15:00:00Z");
 const fixture = {
@@ -135,4 +135,45 @@ test("one selected Antigravity account reuses the stored-window query and expose
   assert.doesNotMatch(JSON.stringify(native), /private-|example\.test|must-not-be-invented/);
   assert.deepEqual(calls.sort(), ["auto-ping", "query"]);
   assert.equal(nativeUsageAt(null, observed).antigravity.subscription, undefined);
+});
+
+test("Antigravity pace requires a current reading and an exact, verified interval", () => {
+  const hour = 3600_000;
+  const window = {
+    provider_window_id: "gemini-models:gemini-5h", window_kind: "five_hour",
+    observed_at_ms: observed, source: "api_query", used_percent: 55,
+    cycle_start_ms: observed - 2 * hour, cycle_end_ms: observed + 3 * hour,
+    boundary_accuracy: "exact", duration_seconds: 18000,
+  };
+  const subscription = (snapshot: SnapshotWindow = window, now = observed) =>
+    nativeUsageAt(null, now, [snapshot]).antigravity.subscription!.groups[0].windows[0];
+  assert.equal(subscription().expected_percent, 40);
+  assert.equal(subscription().slack, -15);
+  assert.equal(subscription({ ...window, used_percent: 0 }).slack, 40);
+  assert.equal(subscription({ ...window, cycle_start_ms: undefined }).expected_percent, 40);
+  assert.equal(subscription({ ...window, duration_seconds: undefined }).expected_percent, 40);
+  for (const unusable of [
+    { cycle_end_ms: undefined },
+    { boundary_accuracy: "estimated" },
+    { cycle_start_ms: undefined, duration_seconds: undefined },
+    { duration_seconds: 17000 },
+    { cycle_start_ms: observed + 1 },
+    { used_percent: undefined },
+    { cycle_end_ms: observed },
+  ]) {
+    const reported = subscription({ ...window, ...unusable });
+    assert.equal(reported.expected_percent, null);
+    assert.equal(reported.slack, null);
+  }
+  const stale = subscription(window, observed + hour / 2);
+  assert.equal(stale.status, "stale");
+  assert.equal(stale.used_percent, 55);
+  assert.equal(stale.expected_percent, null);
+
+  const rolled = subscription({
+    ...window, observed_at_ms: observed + 3 * hour, used_percent: 0,
+    cycle_start_ms: observed + 3 * hour, cycle_end_ms: observed + 8 * hour,
+  }, observed + 3 * hour);
+  assert.equal(rolled.expected_percent, 0);
+  assert.equal(rolled.slack, 0);
 });

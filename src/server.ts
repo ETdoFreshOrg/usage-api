@@ -1,4 +1,5 @@
 import { AnalyticsReader } from "./analytics.js";
+import { pacing } from "./pacing.js";
 import { antigravitySnapshotTarget, nativeUsageAt, readAntigravityQuota } from "./native-usage.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -287,19 +288,6 @@ app.get("/api/recent", async (_req, res) => {
   try { res.json({ source: "cliproxyapi", exchanges: await recentRequests.get() }); }
   catch { res.status(503).json({ error: "Recent request history is unavailable", exchanges: [] }); }
 });
-
-// Pacing math: given a window of length windowMs ending at resetAt, compute
-// what used% would be on a perfectly linear burn from windowStart to now.
-// slack = expected − used (positive = under pace, negative = over pace).
-function pacing(usedPct: number, resetIso: string | null, windowMs: number) {
-  if (!resetIso) return { expected_percent: null, slack: null };
-  const reset = Date.parse(resetIso);
-  if (!Number.isFinite(reset)) return { expected_percent: null, slack: null };
-  const elapsedMs = Date.now() - (reset - windowMs);
-  const expected = Math.max(0, Math.min(100, (elapsedMs / windowMs) * 100));
-  return { expected_percent: expected, slack: expected - usedPct };
-}
-
 
 function enrichClaude(snap: { data?: any }) {
   if (!snap.data) return snap;

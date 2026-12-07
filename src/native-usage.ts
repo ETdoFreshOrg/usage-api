@@ -2,6 +2,7 @@
 // Keep this outside proxy analytics and account snapshots so it never contributes to totals.
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
+import { pacing } from "./pacing.js";
 import type { ManagerAccount, SnapshotWindow } from "./providers/local.js";
 
 const nativeUsage = {
@@ -43,7 +44,9 @@ const storedWindowIds = {
   gemini_models: { five_hour: "gemini-models:gemini-5h", weekly: "gemini-models:gemini-weekly" },
   claude_gpt_models: { five_hour: "claude-and-gpt-models:3p-5h", weekly: "claude-and-gpt-models:3p-weekly" },
 } as const;
-type StoredWindow = Quota["windows"][number] & { observed_at: string; status: "fresh" | "stale" };
+type StoredWindow = Quota["windows"][number] & ReturnType<typeof pacing> & {
+  observed_at: string; status: "fresh" | "stale";
+};
 type StoredSubscription = {
   source: "manager_snapshot";
   account: "antigravity-personal";
@@ -90,12 +93,16 @@ export function storedAntigravitySubscription(snapshots: SnapshotWindow[], now: 
       const expired = hasBoundary && end <= now;
       const remaining_percent = expired || window.stale ? null : percent(window.remaining_percent);
       const used_percent = expired || window.stale ? null : percent(window.used_percent);
-      return [{ period, observed_at: new Date(observed).toISOString(),
-        status: expired || window.stale || now - observed >= staleAfterMs ? "stale" as const : "fresh" as const,
+      const used = used_percent ?? (remaining_percent === null ? null : percent(100 - remaining_percent));
+      const status = expired || window.stale || now - observed >= staleAfterMs ? "stale" as const : "fresh" as const;
+      const resets_at = hasBoundary && window.boundary_accuracy === "exact" ? new Date(end).toISOString() : null;
+      const windowMs = hasBoundary && window.boundary_accuracy === "exact" ? exactWindowLength(window, end, observed) : null;
+      return [{ period, observed_at: new Date(observed).toISOString(), status,
         remaining_percent: remaining_percent ?? (used_percent === null ? null : percent(100 - used_percent)),
-        used_percent: used_percent ?? (remaining_percent === null ? null : percent(100 - remaining_percent)),
-        resets_at: hasBoundary && window.boundary_accuracy === "exact" ? new Date(end).toISOString() : null,
-        expired }];
+        used_percent: used, resets_at, expired,
+        ...(status === "fresh" && used !== null && windowMs !== null
+          ? pacing(used, resets_at, windowMs, now)
+          : { expected_percent: null, slack: null }) }];
     });
     return windows.length ? [{ id, label: groupNames[id], windows }] : [];
   });
@@ -106,6 +113,19 @@ export function storedAntigravitySubscription(snapshots: SnapshotWindow[], now: 
     observed_at: windows.map(w => w.observed_at).sort()[0],
     status: windows.some(w => w.status === "stale") ? "stale" : "fresh", groups,
   };
+}
+
+// CPA Manager stores exact cycle boundaries and/or the duration from the bucket.
+function exactWindowLength(window: SnapshotWindow, end: number, observed: number): number | null {
+  const start = window.cycle_start_ms;
+  const seconds = window.duration_seconds;
+  if (start != null && (!Number.isSafeInteger(start) || start <= 0 || start > observed)) return null;
+  if (seconds != null && (!Number.isSafeInteger(seconds * 1000) || seconds <= 0)) return null;
+  const duration = seconds == null ? null : seconds * 1000;
+  const length = start == null ? duration : end - start;
+  if (length === null || length <= 0 || (duration !== null && duration !== length)) return null;
+  if (end - length <= 0 || end - length > observed) return null;
+  return length;
 }
 
 function object(value: unknown): Record<string, unknown> {
